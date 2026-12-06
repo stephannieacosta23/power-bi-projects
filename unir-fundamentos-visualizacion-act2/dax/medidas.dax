@@ -1,0 +1,163 @@
+// =====================================================================
+// Cuadro de mando integral · Distribuciones Alborada
+// Medidas DAX en su versión final. Tabla de medidas: _Medidas
+// Relación: Calendario[Date] (1) -> Pedidos[fecha_pedido] (*), Calendario marcada como tabla de fechas.
+// Filtro de página: Calendario[Año] = 2023.
+// =====================================================================
+
+// ---------------- Tabla calendario (Modeling > New table) ----------------
+Calendario =
+ADDCOLUMNS (
+    CALENDAR ( DATE ( 2023, 1, 1 ), DATE ( 2024, 12, 31 ) ),
+    "Año", YEAR ( [Date] ),
+    "MesNum", MONTH ( [Date] ),
+    "Mes", FORMAT ( [Date], "mmm" ),
+    "Trimestre", "T" & QUARTER ( [Date] )
+)
+// Calendario[Mes] ordenada por Calendario[MesNum]
+
+// ---------------- Perspectiva financiera ----------------
+Ventas = SUM ( Pedidos[total] )
+
+// Base del segmento filtrado (canal, tipo de cliente, provincia), siempre con el año 2023 completo
+Ventas Base 2023 =
+CALCULATE ( [Ventas], REMOVEFILTERS ( 'Calendario' ), 'Calendario'[Año] = 2023 )
+
+Meta Ventas 2024 = [Ventas Base 2023] * 1.10
+
+// Lista para cuando se carguen datos de 2024; con solo 2023 devuelve vacío
+Crecimiento Ventas % =
+VAR VentasAA = CALCULATE ( [Ventas], SAMEPERIODLASTYEAR ( 'Calendario'[Date] ) )
+RETURN IF ( ISBLANK ( VentasAA ), BLANK (), DIVIDE ( [Ventas], VentasAA ) - 1 )
+
+Pedidos = DISTINCTCOUNT ( Pedidos[id_pedido] )
+
+Ticket Medio = DIVIDE ( [Ventas], [Pedidos] )
+
+Meta Ticket Medio =
+CALCULATE ( [Ticket Medio], REMOVEFILTERS ( 'Calendario' ), 'Calendario'[Año] = 2023 ) * 1.03
+
+// ---------------- Perspectiva de clientes ----------------
+Satisfacción Media = AVERAGE ( Pedidos[satisfacción_cliente] )
+
+Meta Satisfacción = 4.3
+
+% Clientes Satisfechos =
+DIVIDE (
+    COUNTROWS (
+        FILTER ( VALUES ( Pedidos[cliente] ),
+            CALCULATE ( AVERAGE ( Pedidos[satisfacción_cliente] ) ) >= 4 ) ),
+    DISTINCTCOUNT ( Pedidos[cliente] )
+)
+
+Meta % Clientes Satisfechos = 0.75
+
+// ---------------- Perspectiva de procesos internos ----------------
+// Solo pedidos entregados: los pendientes no cuentan como retraso
+% Entregas a Tiempo =
+DIVIDE (
+    CALCULATE ( COUNTROWS ( Pedidos ), Pedidos[estado_entrega] = "Entregado", Pedidos[entregado_a_tiempo] = "Sí" ),
+    CALCULATE ( COUNTROWS ( Pedidos ), Pedidos[estado_entrega] = "Entregado" )
+)
+
+Meta % Entregas a Tiempo = 0.85
+
+Tiempo Medio Entrega =
+CALCULATE ( AVERAGE ( Pedidos[tiempo_entrega_días] ), Pedidos[estado_entrega] = "Entregado" )
+
+Meta Tiempo Entrega = 2.5
+
+// ---------------- Perspectiva de aprendizaje y crecimiento ----------------
+// Mismo peso para cada agente
+Horas Medias Formación =
+AVERAGEX ( VALUES ( Pedidos[agente] ), CALCULATE ( AVERAGE ( Pedidos[horas_formación] ) ) )
+
+Meta Horas Formación = 15
+
+% Pedidos Agente Formado =
+DIVIDE (
+    CALCULATE ( COUNTROWS ( Pedidos ), Pedidos[horas_formación] >= 12 ),
+    COUNTROWS ( Pedidos )
+)
+
+Meta % Pedidos Agente Formado = 0.70
+
+// ---------------- Acumulados del año (campo Value del visual KPI) ----------------
+// El visual KPI toma el último punto del eje de tendencia; con el acumulado,
+// diciembre equivale al año completo y se compara con la meta anual.
+YTD Ventas = CALCULATE ( [Ventas], DATESYTD ( 'Calendario'[Date] ) )
+YTD Ticket Medio = CALCULATE ( [Ticket Medio], DATESYTD ( 'Calendario'[Date] ) )
+YTD Satisfacción Media = CALCULATE ( [Satisfacción Media], DATESYTD ( 'Calendario'[Date] ) )
+YTD % Clientes Satisfechos = CALCULATE ( [% Clientes Satisfechos], DATESYTD ( 'Calendario'[Date] ) )
+YTD % Entregas a Tiempo = CALCULATE ( [% Entregas a Tiempo], DATESYTD ( 'Calendario'[Date] ) )
+YTD Tiempo Medio Entrega = CALCULATE ( [Tiempo Medio Entrega], DATESYTD ( 'Calendario'[Date] ) )
+YTD Horas Formación = CALCULATE ( [Horas Medias Formación], DATESYTD ( 'Calendario'[Date] ) )
+YTD % Pedidos Agente Formado = CALCULATE ( [% Pedidos Agente Formado], DATESYTD ( 'Calendario'[Date] ) )
+
+// ---------------- Semáforo: estado en texto ----------------
+// Verde: cumple la meta. Ámbar: a menos de un 5 % (10 % en ventas, meta anual).
+// Plazo de entrega: verde hasta 2,5 días, ámbar hasta 2,8.
+Estado Ventas =
+VAR r = DIVIDE ( [YTD Ventas], [Meta Ventas 2024] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "Sin dato", r >= 1, "● Cumple", r >= 0.90, "● Cerca de la meta", "● Por debajo de la meta" )
+
+Estado Ticket =
+VAR r = DIVIDE ( [YTD Ticket Medio], [Meta Ticket Medio] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "Sin dato", r >= 1, "● Cumple", r >= 0.95, "● Cerca de la meta", "● Por debajo de la meta" )
+
+Estado Satisfacción =
+VAR r = DIVIDE ( [YTD Satisfacción Media], [Meta Satisfacción] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "Sin dato", r >= 1, "● Cumple", r >= 0.95, "● Cerca de la meta", "● Por debajo de la meta" )
+
+Estado Clientes Satisfechos =
+VAR r = DIVIDE ( [YTD % Clientes Satisfechos], [Meta % Clientes Satisfechos] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "Sin dato", r >= 1, "● Cumple", r >= 0.95, "● Cerca de la meta", "● Por debajo de la meta" )
+
+Estado Entregas a Tiempo =
+VAR r = DIVIDE ( [YTD % Entregas a Tiempo], [Meta % Entregas a Tiempo] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "Sin dato", r >= 1, "● Cumple", r >= 0.95, "● Cerca de la meta", "● Por debajo de la meta" )
+
+Estado Tiempo Entrega =
+VAR v = [YTD Tiempo Medio Entrega]
+RETURN SWITCH ( TRUE (), ISBLANK ( v ), "Sin dato", v <= 2.5, "● Cumple", v <= 2.8, "● Cerca de la meta", "● Por encima del plazo" )
+
+Estado Horas Formación =
+VAR r = DIVIDE ( [YTD Horas Formación], [Meta Horas Formación] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "Sin dato", r >= 1, "● Cumple", r >= 0.95, "● Cerca de la meta", "● Por debajo de la meta" )
+
+Estado Agente Formado =
+VAR r = DIVIDE ( [YTD % Pedidos Agente Formado], [Meta % Pedidos Agente Formado] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "Sin dato", r >= 1, "● Cumple", r >= 0.95, "● Cerca de la meta", "● Por debajo de la meta" )
+
+// ---------------- Semáforo: color (formato condicional, Field value) ----------------
+Color Estado Ventas =
+VAR r = DIVIDE ( [YTD Ventas], [Meta Ventas 2024] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "#9AA0A6", r >= 1, "#2E7D32", r >= 0.90, "#F9A825", "#C62828" )
+
+Color Estado Ticket =
+VAR r = DIVIDE ( [YTD Ticket Medio], [Meta Ticket Medio] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "#9AA0A6", r >= 1, "#2E7D32", r >= 0.95, "#F9A825", "#C62828" )
+
+Color Estado Satisfacción =
+VAR r = DIVIDE ( [YTD Satisfacción Media], [Meta Satisfacción] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "#9AA0A6", r >= 1, "#2E7D32", r >= 0.95, "#F9A825", "#C62828" )
+
+Color Estado Clientes Satisfechos =
+VAR r = DIVIDE ( [YTD % Clientes Satisfechos], [Meta % Clientes Satisfechos] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "#9AA0A6", r >= 1, "#2E7D32", r >= 0.95, "#F9A825", "#C62828" )
+
+Color Estado Entregas a Tiempo =
+VAR r = DIVIDE ( [YTD % Entregas a Tiempo], [Meta % Entregas a Tiempo] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "#9AA0A6", r >= 1, "#2E7D32", r >= 0.95, "#F9A825", "#C62828" )
+
+Color Estado Tiempo Entrega =
+VAR v = [YTD Tiempo Medio Entrega]
+RETURN SWITCH ( TRUE (), ISBLANK ( v ), "#9AA0A6", v <= 2.5, "#2E7D32", v <= 2.8, "#F9A825", "#C62828" )
+
+Color Estado Horas Formación =
+VAR r = DIVIDE ( [YTD Horas Formación], [Meta Horas Formación] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "#9AA0A6", r >= 1, "#2E7D32", r >= 0.95, "#F9A825", "#C62828" )
+
+Color Estado Agente Formado =
+VAR r = DIVIDE ( [YTD % Pedidos Agente Formado], [Meta % Pedidos Agente Formado] )
+RETURN SWITCH ( TRUE (), ISBLANK ( r ), "#9AA0A6", r >= 1, "#2E7D32", r >= 0.95, "#F9A825", "#C62828" )

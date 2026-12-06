@@ -6,6 +6,7 @@ Dashboards and visualization work in Power BI, from the Master's in Business Int
 |---|---|---|
 | [Know them to keep them: customer repurchase at AdventureWorks](unir-visualizacion-avanzada-act1) | Which customers buy again, how long do they take, and what do they buy together? | Power BI, Power Query, DAX, star schema, Azure Maps, bookmarks |
 | [Redesigning a World Bank growth chart](unir-fundamentos-visualizacion-act1) | Can a grouped bar chart of GDP growth by region be made easier to read? | Power BI, Deneb (Vega-Lite), Python (matplotlib) |
+| [Balanced Scorecard for a cleaning-supplies distributor](unir-fundamentos-visualizacion-act2) | Which eight KPIs track the strategy of Distribuciones Alborada, and how far is 2023 from the 2024 targets? | Power BI, Power Query, DAX (time intelligence), KPI visuals, conditional formatting |
 
 ## Opening the files
 
